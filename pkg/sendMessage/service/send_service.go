@@ -1932,7 +1932,7 @@ func (s *sendService) SendButton(data *ButtonStruct, instance *instance_model.In
 		}
 		msgType = "ButtonsMessage"
 	} else if hasPix {
-		// Pix: NativeFlowMessage wrapped in DocumentWithCaptionMessage.
+		// Pix: top-level InteractiveMessage with a NativeFlowMessage.
 		paymentMsgParams := `{"native_flow_name":"order_details","version":1}`
 
 		var interactiveBody *waE2E.InteractiveMessage_Body
@@ -1942,17 +1942,13 @@ func (s *sendService) SendButton(data *ButtonStruct, instance *instance_model.In
 		}
 
 		msg = &waE2E.Message{
-			DocumentWithCaptionMessage: &waE2E.FutureProofMessage{
-				Message: &waE2E.Message{
-					InteractiveMessage: &waE2E.InteractiveMessage{
-						Body: interactiveBody,
-						InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
-							NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
-								Buttons:           buttons,
-								MessageParamsJSON: &paymentMsgParams,
-								MessageVersion:    proto.Int32(1),
-							},
-						},
+			InteractiveMessage: &waE2E.InteractiveMessage{
+				Body: interactiveBody,
+				InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
+					NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
+						Buttons:           buttons,
+						MessageParamsJSON: &paymentMsgParams,
+						MessageVersion:    proto.Int32(1),
 					},
 				},
 			},
@@ -1962,7 +1958,7 @@ func (s *sendService) SendButton(data *ButtonStruct, instance *instance_model.In
 		}
 		msgType = "InteractiveMessage"
 	} else {
-		// Mixed CTA buttons (url/copy/call): NativeFlowMessage wrapped in DocumentWithCaptionMessage.
+		// Mixed CTA buttons (url/copy/call): top-level InteractiveMessage with a NativeFlowMessage.
 		body := func() string {
 			t := "*" + data.Title + "*"
 			if data.Description != "" {
@@ -1972,22 +1968,18 @@ func (s *sendService) SendButton(data *ButtonStruct, instance *instance_model.In
 		}()
 
 		msg = &waE2E.Message{
-			DocumentWithCaptionMessage: &waE2E.FutureProofMessage{
-				Message: &waE2E.Message{
-					InteractiveMessage: &waE2E.InteractiveMessage{
-						Body: &waE2E.InteractiveMessage_Body{
-							Text: &body,
-						},
-						Footer: &waE2E.InteractiveMessage_Footer{
-							Text: &data.Footer,
-						},
-						InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
-							NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
-								Buttons:           buttons,
-								MessageParamsJSON: &messageParamsJSON,
-								MessageVersion:    proto.Int32(1),
-							},
-						},
+			InteractiveMessage: &waE2E.InteractiveMessage{
+				Body: &waE2E.InteractiveMessage_Body{
+					Text: &body,
+				},
+				Footer: &waE2E.InteractiveMessage_Footer{
+					Text: &data.Footer,
+				},
+				InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
+					NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
+						Buttons:           buttons,
+						MessageParamsJSON: &messageParamsJSON,
+						MessageVersion:    proto.Int32(1),
 					},
 				},
 			},
