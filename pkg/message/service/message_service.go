@@ -78,8 +78,9 @@ type MessageStatusStruct struct {
 }
 
 type MessageStruct struct {
-	Chat      string `json:"chat"`
-	MessageID string `json:"messageId"`
+	Chat        string `json:"chat"`
+	MessageID   string `json:"messageId"`
+	Participant string `json:"participant,omitempty"`
 }
 
 type EditMessageStruct struct {
@@ -480,10 +481,16 @@ func (m *messageService) DeleteMessageEveryone(data *MessageStruct, instance *in
 
 	m.loggerWrapper.GetLogger(instance.Id).LogInfo("Revoking message %s from %s", data.MessageID, recipient)
 
+	senderJID := types.EmptyJID
+	if data.Participant != "" {
+		if pj, okp := utils.ParseJID(data.Participant); okp {
+			senderJID = utils.CanonicalJID(pj)
+		}
+	}
 	resp, err := client.SendMessage(
 		context.Background(),
 		recipient,
-		client.BuildRevoke(recipient, types.EmptyJID, data.MessageID))
+		client.BuildRevoke(recipient, senderJID, data.MessageID))
 	if err != nil {
 		m.loggerWrapper.GetLogger(instance.Id).LogError("[%s] error revoking message: %v", instance.Id, err)
 		return "", "", err
