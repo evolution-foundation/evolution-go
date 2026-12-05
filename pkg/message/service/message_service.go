@@ -46,6 +46,8 @@ type ReactStruct struct {
 	Reaction    string `json:"reaction"`
 	Id          string `json:"id"`
 	FromMe      bool   `json:"fromMe"`
+	// Participant is the JID of the original sender. Optional: set it to revoke another
+	// member's message in a group where the connected account is an admin.
 	Participant string `json:"participant,omitempty"`
 }
 
@@ -483,9 +485,14 @@ func (m *messageService) DeleteMessageEveryone(data *MessageStruct, instance *in
 
 	senderJID := types.EmptyJID
 	if data.Participant != "" {
-		if pj, okp := utils.ParseJID(data.Participant); okp {
-			senderJID = utils.CanonicalJID(pj)
+		if recipient.Server != types.GroupServer {
+			return "", "", errors.New("participant is only valid for group chats")
 		}
+		pj, okp := utils.ParseJID(data.Participant)
+		if !okp {
+			return "", "", errors.New("invalid participant")
+		}
+		senderJID = utils.CanonicalJID(pj)
 	}
 	resp, err := client.SendMessage(
 		context.Background(),
