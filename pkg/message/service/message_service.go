@@ -46,6 +46,8 @@ type ReactStruct struct {
 	Reaction    string `json:"reaction"`
 	Id          string `json:"id"`
 	FromMe      bool   `json:"fromMe"`
+	// Participant is the JID of the original sender. Optional: set it to revoke another
+	// member's message in a group where the connected account is an admin.
 	Participant string `json:"participant,omitempty"`
 }
 
@@ -78,8 +80,9 @@ type MessageStatusStruct struct {
 }
 
 type MessageStruct struct {
-	Chat      string `json:"chat"`
-	MessageID string `json:"messageId"`
+	Chat        string `json:"chat"`
+	MessageID   string `json:"messageId"`
+	Participant string `json:"participant,omitempty"`
 }
 
 type EditMessageStruct struct {
@@ -480,10 +483,21 @@ func (m *messageService) DeleteMessageEveryone(data *MessageStruct, instance *in
 
 	m.loggerWrapper.GetLogger(instance.Id).LogInfo("Revoking message %s from %s", data.MessageID, recipient)
 
+	senderJID := types.EmptyJID
+	if data.Participant != "" {
+		if recipient.Server != types.GroupServer {
+			return "", "", errors.New("participant is only valid for group chats")
+		}
+		pj, okp := utils.ParseJID(data.Participant)
+		if !okp {
+			return "", "", errors.New("invalid participant")
+		}
+		senderJID = utils.CanonicalJID(pj)
+	}
 	resp, err := client.SendMessage(
 		context.Background(),
 		recipient,
-		client.BuildRevoke(recipient, types.EmptyJID, data.MessageID))
+		client.BuildRevoke(recipient, senderJID, data.MessageID))
 	if err != nil {
 		m.loggerWrapper.GetLogger(instance.Id).LogError("[%s] error revoking message: %v", instance.Id, err)
 		return "", "", err
