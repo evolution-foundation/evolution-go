@@ -893,6 +893,48 @@ func (mycli *MyClient) teardownQR(reason string, forceLogout bool) {
 	}
 }
 
+// decryptSecretEncryptedEdit opens an encrypted edit (SecretEncryptedMessage of type MESSAGE_EDIT)
+// in place, so the event reaches the webhook like a regular edit: editedMessage wrapping a
+// protocolMessage (MESSAGE_EDIT) with the new content, and IsEdit set by UnwrapRaw. whatsmeow
+// decrypts it with the secret of the original message, stored when that message was sent or
+// received by this instance; without it (message from before the instance connected) the event
+// is left as it came.
+func (mycli *MyClient) decryptSecretEncryptedEdit(evt *events.Message) {
+	enc := evt.Message.GetSecretEncryptedMessage()
+	if enc == nil || enc.GetSecretEncType() != waE2E.SecretEncryptedMessage_MESSAGE_EDIT || mycli.WAClient == nil {
+		return
+	}
+	targetID := enc.GetTargetMessageKey().GetID()
+	opened, err := mycli.WAClient.DecryptSecretEncryptedMessage(context.Background(), evt)
+	if err != nil {
+		mycli.loggerWrapper.GetLogger(mycli.userID).LogWarn("[%s] Failed to decrypt edited message %s: %v", mycli.userID, targetID, err)
+		return
+	}
+	var protocol *waE2E.ProtocolMessage
+	switch {
+	case opened.GetEditedMessage().GetMessage().GetProtocolMessage().GetEditedMessage() != nil:
+		protocol = opened.GetEditedMessage().GetMessage().GetProtocolMessage()
+	case opened.GetProtocolMessage().GetEditedMessage() != nil:
+		protocol = opened.GetProtocolMessage()
+	default:
+		// The payload is the new content itself: wrap it as an edit of the target message.
+		protocol = &waE2E.ProtocolMessage{
+			Key:           enc.GetTargetMessageKey(),
+			Type:          waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(),
+			EditedMessage: opened,
+		}
+	}
+	if protocol.Key == nil {
+		protocol.Key = enc.GetTargetMessageKey()
+	}
+	evt.RawMessage = &waE2E.Message{
+		EditedMessage:      &waE2E.FutureProofMessage{Message: &waE2E.Message{ProtocolMessage: protocol}},
+		MessageContextInfo: evt.RawMessage.GetMessageContextInfo(),
+	}
+	evt.UnwrapRaw()
+	mycli.loggerWrapper.GetLogger(mycli.userID).LogInfo("[%s] Decrypted edited message %s", mycli.userID, targetID)
+}
+
 func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 	userID := mycli.userID
 	postMap := make(map[string]interface{})
@@ -1176,6 +1218,12 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 		doWebhook = true
 		postMap["event"] = "Message"
 		// Message received
+
+		// Edits sent by current WhatsApp apps arrive encrypted (SecretEncryptedMessage, MESSAGE_EDIT).
+		// Open them in place so the webhook gets the new text like a regular edit.
+		if evt.Message.GetSecretEncryptedMessage() != nil {
+			mycli.decryptSecretEncryptedEdit(evt)
+		}
 
 		// Log message arrival with detailed info
 		messageSize := "unknown"
