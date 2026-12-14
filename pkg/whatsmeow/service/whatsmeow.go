@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
@@ -20,6 +21,7 @@ import (
 
 	"golang.org/x/image/webp"
 	"google.golang.org/protobuf/proto"
+	"gorm.io/gorm"
 
 	"github.com/patrickmn/go-cache"
 	"github.com/skip2/go-qrcode"
@@ -359,6 +361,87 @@ func (w whatsmeowService) getAuthContainer() (*sqlstore.Container, error) {
 	return container, nil
 }
 
+// StartClient emits no Disconnected event when the auth store is unavailable
+// (database down, connection limit reached), so nothing else would bring the
+// instance back. Retry it with exponential backoff, one pending retry per instance.
+const (
+	startRetryBaseDelay = 5 * time.Second
+	startRetryMaxDelay  = 5 * time.Minute
+)
+
+type startRetryState struct {
+	attempt int
+	pending bool
+}
+
+var (
+	startRetries   = map[string]*startRetryState{}
+	startRetriesMu sync.Mutex
+	// Replaced in tests.
+	startRetryAfterFunc   = time.AfterFunc
+	startRetryClientReady = func(c *whatsmeow.Client) bool { return c.IsConnected() && c.IsLoggedIn() }
+)
+
+func startRetryDelay(attempt int) time.Duration {
+	delay := startRetryBaseDelay
+	for i := 0; i < attempt && delay < startRetryMaxDelay; i++ {
+		delay *= 2
+	}
+	if delay > startRetryMaxDelay {
+		delay = startRetryMaxDelay
+	}
+	return delay
+}
+
+func resetStartRetry(instanceId string) {
+	startRetriesMu.Lock()
+	delete(startRetries, instanceId)
+	startRetriesMu.Unlock()
+}
+
+func (w whatsmeowService) scheduleStartRetry(instanceId string) {
+	startRetriesMu.Lock()
+	state, ok := startRetries[instanceId]
+	if !ok {
+		state = &startRetryState{}
+		startRetries[instanceId] = state
+	}
+	if state.pending {
+		startRetriesMu.Unlock()
+		return
+	}
+	state.pending = true
+	delay := startRetryDelay(state.attempt)
+	state.attempt++
+	startRetriesMu.Unlock()
+
+	w.loggerWrapper.GetLogger(instanceId).LogWarn("[%s] Retrying client start in %s", instanceId, delay)
+	startRetryAfterFunc(delay, func() {
+		startRetriesMu.Lock()
+		if state, ok := startRetries[instanceId]; ok {
+			state.pending = false
+		}
+		startRetriesMu.Unlock()
+
+		// Another path (manual connect, Disconnected handler) may have brought
+		// the instance back while the timer was pending: do not start it twice.
+		if client := w.clientPointer[instanceId]; client != nil && startRetryClientReady(client) {
+			resetStartRetry(instanceId)
+			return
+		}
+
+		// StartInstance re-reads the instance, so a deleted one stops the loop.
+		if err := w.StartInstance(instanceId); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				resetStartRetry(instanceId)
+				return
+			}
+			w.loggerWrapper.GetLogger(instanceId).LogError("[%s] Failed to restart instance: %v", instanceId, err)
+			w.scheduleStartRetry(instanceId)
+		}
+	})
+}
+
 func (w whatsmeowService) StartClient(cd *ClientData) {
 
 	w.loggerWrapper.GetLogger(cd.Instance.Id).LogInfo("Starting websocket connection to Whatsapp for user '%s'", cd.Instance.Id)
@@ -375,8 +458,10 @@ func (w whatsmeowService) StartClient(cd *ClientData) {
 	container, err := w.getAuthContainer()
 	if err != nil {
 		w.loggerWrapper.GetLogger(cd.Instance.Id).LogError("[%s] Failed to get auth container: %v", cd.Instance.Id, err)
+		w.scheduleStartRetry(cd.Instance.Id)
 		return
 	}
+	resetStartRetry(cd.Instance.Id)
 
 	if cd.Instance.Jid != "" {
 		jid, _ := utils.ParseJID(cd.Instance.Jid)
