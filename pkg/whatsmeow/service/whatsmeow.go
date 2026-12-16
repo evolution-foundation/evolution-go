@@ -364,6 +364,15 @@ func (w whatsmeowService) StartClient(cd *ClientData) {
 
 	// Keep this generation's signal even after its registry entry is removed.
 	stopSignal := cd.StopSignal
+	if stopSignal == nil {
+		unlock := w.killChannel.LockKey(cd.Instance.Id)
+		stopSignal = w.killChannel.Get(cd.Instance.Id)
+		if stopSignal == nil {
+			stopSignal = runtimestate.NewStopSignal()
+			w.killChannel.Set(cd.Instance.Id, stopSignal)
+		}
+		unlock()
+	}
 	if !stopSignal.Begin() {
 		return
 	}
@@ -2851,7 +2860,56 @@ func (w whatsmeowService) ClearInstanceCache(instanceId string, token string) er
 	return nil
 }
 
+// StopRegistryForLegacy keeps old instance and WhatsApp service constructors on
+// the same generation registry when used together. Custom implementations can
+// continue to receive stop requests through the caller's channel map.
+func StopRegistryForLegacy(service WhatsmeowService, channels map[string]chan bool) *runtimestate.Map[string, *runtimestate.StopSignal] {
+	if service, ok := service.(*whatsmeowService); ok {
+		return service.killChannel
+	}
+	return runtimestate.WrapStopChannels(channels)
+}
+
+// NewWhatsmeowService accepts the runtime maps used by existing Go callers.
+// Use NewWhatsmeowServiceWithRegistry to share synchronized runtime state.
 func NewWhatsmeowService(
+	instanceRepository instance_repository.InstanceRepository,
+	authDB *sql.DB,
+	messageRepository message_repository.MessageRepository,
+	labelRepository label_repository.LabelRepository,
+	config *config.Config,
+	killChannel map[string](chan bool),
+	clientPointer map[string]*whatsmeow.Client,
+	rabbitmqProducer producer_interfaces.Producer,
+	webhookProducer producer_interfaces.Producer,
+	websocketProducer producer_interfaces.Producer,
+	sqliteDB *sql.DB,
+	exPath string,
+	mediaStorage storage_interfaces.MediaStorage,
+	natsProducer producer_interfaces.Producer,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) WhatsmeowService {
+	return NewWhatsmeowServiceWithRegistry(
+		instanceRepository,
+		authDB,
+		messageRepository,
+		labelRepository,
+		config,
+		runtimestate.WrapStopChannels(killChannel),
+		runtimestate.WrapValues(clientPointer),
+		rabbitmqProducer,
+		webhookProducer,
+		websocketProducer,
+		sqliteDB,
+		exPath,
+		mediaStorage,
+		natsProducer,
+		loggerWrapper,
+	)
+}
+
+// NewWhatsmeowServiceWithRegistry accepts synchronized runtime state.
+func NewWhatsmeowServiceWithRegistry(
 	instanceRepository instance_repository.InstanceRepository,
 	authDB *sql.DB,
 	messageRepository message_repository.MessageRepository,

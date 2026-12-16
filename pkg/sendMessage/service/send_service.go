@@ -3375,7 +3375,24 @@ func (s *sendService) sendStatusWebhook(messageSent *MessageSendStruct, instance
 	s.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Status %s sent successfully", instance.Id, messageType)
 }
 
+// NewSendService accepts the runtime maps used by existing Go callers.
+// Use NewSendServiceWithRegistry to share synchronized runtime state.
 func NewSendService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	config *config.Config,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) SendService {
+	return NewSendServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		config,
+		loggerWrapper,
+	)
+}
+
+// NewSendServiceWithRegistry accepts synchronized runtime state.
+func NewSendServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	config *config.Config,

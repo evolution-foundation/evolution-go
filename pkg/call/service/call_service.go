@@ -83,7 +83,22 @@ func (c *callService) RejectCall(data *RejectCallStruct, instance *instance_mode
 	return nil
 }
 
+// NewCallService accepts the runtime maps used by existing Go callers.
+// Use NewCallServiceWithRegistry to share synchronized runtime state.
 func NewCallService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) CallService {
+	return NewCallServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewCallServiceWithRegistry accepts synchronized runtime state.
+func NewCallServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	loggerWrapper *logger_wrapper.LoggerManager,

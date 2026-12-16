@@ -5,16 +5,20 @@ package runtimestate
 import "sync"
 
 type Map[K comparable, V comparable] struct {
-	mu     sync.RWMutex
-	values map[K]V
-	guards map[K]*keyGuard
+	mu       sync.RWMutex
+	sharedMu *sync.RWMutex
+	values   map[K]V
+	guards   map[K]*keyGuard
+	onSet    func(K, V)
+	onDelete func(K)
 }
 
 func New[K comparable, V comparable]() *Map[K, V] { return &Map[K, V]{} }
 
 func (m *Map[K, V]) Load(key K) (V, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	mu := m.valuesMutex()
+	mu.RLock()
+	defer mu.RUnlock()
 	value, ok := m.values[key]
 	return value, ok
 }
@@ -22,30 +26,50 @@ func (m *Map[K, V]) Load(key K) (V, bool) {
 func (m *Map[K, V]) Get(key K) V { value, _ := m.Load(key); return value }
 
 func (m *Map[K, V]) Set(key K, value V) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	mu := m.valuesMutex()
+	mu.Lock()
+	defer mu.Unlock()
 	if m.values == nil {
 		m.values = make(map[K]V)
 	}
 	m.values[key] = value
+	if m.onSet != nil {
+		m.onSet(key, value)
+	}
 }
 
 func (m *Map[K, V]) Delete(key K) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.values, key)
+	mu := m.valuesMutex()
+	mu.Lock()
+	defer mu.Unlock()
+	m.deleteLocked(key)
 }
 
 // CompareAndDelete prevents an old client teardown from deleting a newer client.
 func (m *Map[K, V]) CompareAndDelete(key K, expected V) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	mu := m.valuesMutex()
+	mu.Lock()
+	defer mu.Unlock()
 	current, ok := m.values[key]
 	if !ok || current != expected {
 		return false
 	}
-	delete(m.values, key)
+	m.deleteLocked(key)
 	return true
+}
+
+func (m *Map[K, V]) deleteLocked(key K) {
+	delete(m.values, key)
+	if m.onDelete != nil {
+		m.onDelete(key)
+	}
+}
+
+func (m *Map[K, V]) valuesMutex() *sync.RWMutex {
+	if m.sharedMu != nil {
+		return m.sharedMu
+	}
+	return &m.mu
 }
 
 type keyGuard struct {

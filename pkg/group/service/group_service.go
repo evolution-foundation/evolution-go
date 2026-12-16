@@ -641,7 +641,22 @@ func (g *groupService) UpdateGroupRequestParticipants(data *UpdateGroupRequestPa
 	return results, nil
 }
 
+// NewGroupService accepts the runtime maps used by existing Go callers.
+// Use NewGroupServiceWithRegistry to share synchronized runtime state.
 func NewGroupService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) GroupService {
+	return NewGroupServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewGroupServiceWithRegistry accepts synchronized runtime state.
+func NewGroupServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	loggerWrapper *logger_wrapper.LoggerManager,

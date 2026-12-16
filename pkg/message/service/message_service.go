@@ -526,7 +526,24 @@ func (m *messageService) EditMessage(data *EditMessageStruct, instance *instance
 	return resp.ID, resp.Timestamp.String(), nil
 }
 
+// NewMessageService accepts the runtime maps used by existing Go callers.
+// Use NewMessageServiceWithRegistry to share synchronized runtime state.
 func NewMessageService(
+	clientPointer map[string]*whatsmeow.Client,
+	messageRepository message_repository.MessageRepository,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) MessageService {
+	return NewMessageServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		messageRepository,
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewMessageServiceWithRegistry accepts synchronized runtime state.
+func NewMessageServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	messageRepository message_repository.MessageRepository,
 	whatsmeowService whatsmeow_service.WhatsmeowService,

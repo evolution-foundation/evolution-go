@@ -226,7 +226,24 @@ func (l *labelService) GetLabels(instance *instance_model.Instance) ([]label_mod
 	return labels, nil
 }
 
+// NewLabelService accepts the runtime maps used by existing Go callers.
+// Use NewLabelServiceWithRegistry to share synchronized runtime state.
 func NewLabelService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	labelRepository label_repository.LabelRepository,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) LabelService {
+	return NewLabelServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		labelRepository,
+		loggerWrapper,
+	)
+}
+
+// NewLabelServiceWithRegistry accepts synchronized runtime state.
+func NewLabelServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	labelRepository label_repository.LabelRepository,

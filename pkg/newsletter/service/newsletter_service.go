@@ -195,7 +195,22 @@ func (n *newsletterService) GetNewsletterMessages(data *GetNewsletterMessagesStr
 	return messages, nil
 }
 
+// NewNewsletterService accepts the runtime maps used by existing Go callers.
+// Use NewNewsletterServiceWithRegistry to share synchronized runtime state.
 func NewNewsletterService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) NewsletterService {
+	return NewNewsletterServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewNewsletterServiceWithRegistry accepts synchronized runtime state.
+func NewNewsletterServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	loggerWrapper *logger_wrapper.LoggerManager,

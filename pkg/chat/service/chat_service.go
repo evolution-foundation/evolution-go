@@ -244,7 +244,22 @@ func (c *chatService) HistorySyncRequest(data *HistorySyncRequestStruct, instanc
 	return &res, nil
 }
 
+// NewChatService accepts the runtime maps used by existing Go callers.
+// Use NewChatServiceWithRegistry to share synchronized runtime state.
 func NewChatService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) ChatService {
+	return NewChatServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewChatServiceWithRegistry accepts synchronized runtime state.
+func NewChatServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	loggerWrapper *logger_wrapper.LoggerManager,

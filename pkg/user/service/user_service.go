@@ -541,7 +541,22 @@ func (u *userService) SetProfileStatus(data *SetProfileStatusStruct, instance *i
 	return true, nil
 }
 
+// NewUserService accepts the runtime maps used by existing Go callers.
+// Use NewUserServiceWithRegistry to share synchronized runtime state.
 func NewUserService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) UserService {
+	return NewUserServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewUserServiceWithRegistry accepts synchronized runtime state.
+func NewUserServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	loggerWrapper *logger_wrapper.LoggerManager,

@@ -3,6 +3,7 @@ package runtimestate
 import (
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -146,29 +147,65 @@ func TestGenerationCompletionWaitsForChildWorkers(t *testing.T) {
 }
 
 func TestRotationSleepIsInterruptedByStop(t *testing.T) {
-	signal := NewStopSignal()
-	result := make(chan bool, 1)
-	go func() { result <- signal.Sleep(time.Hour) }()
-	signal.Stop()
-	select {
-	case elapsed := <-result:
-		if elapsed {
-			t.Fatal("old QR rotation continued")
+	synctest.Test(t, func(t *testing.T) {
+		signal := NewStopSignal()
+		result := make(chan bool, 1)
+		go func() { result <- signal.Sleep(time.Hour) }()
+		synctest.Wait()
+		select {
+		case <-result:
+			t.Fatal("rotation returned before stop or timer expiry")
+		default:
 		}
-	case <-time.After(time.Second):
-		t.Fatal("rotation did not stop")
-	}
+
+		signal.Stop()
+		select {
+		case elapsed := <-result:
+			if elapsed {
+				t.Fatal("old QR rotation continued")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("rotation did not stop")
+		}
+	})
 }
 
 func TestLifecycleLockDoesNotBlockAnotherNumber(t *testing.T) {
 	registry := New[string, int]()
-	unlock := registry.LockKey("one")
-	defer unlock()
-	done := make(chan struct{})
-	go func() { release := registry.LockKey("other"); release(); close(done) }()
+	release := sync.OnceFunc(registry.LockKey("one"))
+	defer release()
+
+	attempting := make(chan struct{})
+	same := make(chan struct{})
+	go func() {
+		close(attempting)
+		unlock := registry.LockKey("one")
+		defer unlock()
+		close(same)
+	}()
+	<-attempting
+
+	other := make(chan struct{})
+	go func() {
+		unlock := registry.LockKey("other")
+		defer unlock()
+		close(other)
+	}()
 	select {
-	case <-done:
+	case <-other:
 	case <-time.After(time.Second):
 		t.Fatal("per-instance operation locked every instance")
+	}
+	select {
+	case <-same:
+		t.Fatal("second operation acquired the same instance before release")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	release()
+	select {
+	case <-same:
+	case <-time.After(time.Second):
+		t.Fatal("second operation did not acquire the instance after release")
 	}
 }

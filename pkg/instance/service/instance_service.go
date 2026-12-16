@@ -902,7 +902,28 @@ func (i instances) UpdateAdvancedSettings(instanceId string, settings *instance_
 	return nil
 }
 
+// NewInstanceService accepts the runtime maps used by existing Go callers.
+// Use NewInstanceServiceWithRegistry to share synchronized runtime state.
 func NewInstanceService(
+	instanceRepository instance_repository.InstanceRepository,
+	killChannel map[string](chan bool),
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	config *config.Config,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) InstanceService {
+	return NewInstanceServiceWithRegistry(
+		instanceRepository,
+		whatsmeow_service.StopRegistryForLegacy(whatsmeowService, killChannel),
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		config,
+		loggerWrapper,
+	)
+}
+
+// NewInstanceServiceWithRegistry accepts synchronized runtime state.
+func NewInstanceServiceWithRegistry(
 	instanceRepository instance_repository.InstanceRepository,
 	killChannel *runtimestate.Map[string, *runtimestate.StopSignal],
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],

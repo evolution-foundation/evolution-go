@@ -157,7 +157,22 @@ func (c *communityService) CommunityRemove(data *AddParticipantStruct, instance 
 	}, nil
 }
 
+// NewCommunityService accepts the runtime maps used by existing Go callers.
+// Use NewCommunityServiceWithRegistry to share synchronized runtime state.
 func NewCommunityService(
+	clientPointer map[string]*whatsmeow.Client,
+	whatsmeowService whatsmeow_service.WhatsmeowService,
+	loggerWrapper *logger_wrapper.LoggerManager,
+) CommunityService {
+	return NewCommunityServiceWithRegistry(
+		runtimestate.WrapValues(clientPointer),
+		whatsmeowService,
+		loggerWrapper,
+	)
+}
+
+// NewCommunityServiceWithRegistry accepts synchronized runtime state.
+func NewCommunityServiceWithRegistry(
 	clientPointer *runtimestate.Map[string, *whatsmeow.Client],
 	whatsmeowService whatsmeow_service.WhatsmeowService,
 	loggerWrapper *logger_wrapper.LoggerManager,

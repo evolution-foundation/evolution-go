@@ -16,6 +16,7 @@ type StopSignal struct {
 	finished     chan struct{}
 	finishedOnce sync.Once
 	workers      sync.WaitGroup
+	legacy       chan bool
 }
 
 func NewStopSignal() *StopSignal { s := &StopSignal{}; s.initialize(); return s }
@@ -40,6 +41,16 @@ func (s *StopSignal) Begin() bool {
 		return false
 	}
 	s.started = true
+	if channel := s.legacy; channel != nil {
+		go func() {
+			select {
+			case <-channel:
+				s.Stop()
+			case <-s.done:
+			case <-s.finished:
+			}
+		}()
+	}
 	return true
 }
 func (s *StopSignal) Stop() {
