@@ -55,6 +55,7 @@ import (
 	passkey_handler "github.com/evolution-foundation/evolution-go/pkg/passkey/handler"
 	poll_handler "github.com/evolution-foundation/evolution-go/pkg/poll/handler"
 	routes "github.com/evolution-foundation/evolution-go/pkg/routes"
+	"github.com/evolution-foundation/evolution-go/pkg/runtimestate"
 	send_handler "github.com/evolution-foundation/evolution-go/pkg/sendMessage/handler"
 	send_service "github.com/evolution-foundation/evolution-go/pkg/sendMessage/service"
 	server_handler "github.com/evolution-foundation/evolution-go/pkg/server/handler"
@@ -83,8 +84,8 @@ func init() {
 }
 
 func setupRouter(db *gorm.DB, authDB *sql.DB, sqliteDB *sql.DB, config *config.Config, conn *amqp.Connection, exPath string, runtimeCtx *core.RuntimeContext) *gin.Engine {
-	killChannel := make(map[string](chan bool))
-	clientPointer := make(map[string]*whatsmeow.Client)
+	killChannel := runtimestate.New[string, *runtimestate.StopSignal]()
+	clientPointer := runtimestate.New[string, *whatsmeow.Client]()
 
 	loggerWrapper := logger_wrapper.NewLoggerManager(config)
 
@@ -162,7 +163,7 @@ func setupRouter(db *gorm.DB, authDB *sql.DB, sqliteDB *sql.DB, config *config.C
 	messageRepository := message_repository.NewMessageRepository(db)
 	labelRepository := label_repository.NewLabelRepository(db)
 
-	whatsmeowService := whatsmeow_service.NewWhatsmeowService(
+	whatsmeowService := whatsmeow_service.NewWhatsmeowServiceWithRegistry(
 		instanceRepository,
 		authDB,
 		message_repository.NewMessageRepository(db),
@@ -179,7 +180,7 @@ func setupRouter(db *gorm.DB, authDB *sql.DB, sqliteDB *sql.DB, config *config.C
 		natsProducer,
 		loggerWrapper,
 	)
-	instanceService := instance_service.NewInstanceService(
+	instanceService := instance_service.NewInstanceServiceWithRegistry(
 		instanceRepository,
 		killChannel,
 		clientPointer,
@@ -187,15 +188,15 @@ func setupRouter(db *gorm.DB, authDB *sql.DB, sqliteDB *sql.DB, config *config.C
 		config,
 		loggerWrapper,
 	)
-	sendMessageService := send_service.NewSendService(clientPointer, whatsmeowService, config, loggerWrapper)
-	userService := user_service.NewUserService(clientPointer, whatsmeowService, loggerWrapper)
-	messageService := message_service.NewMessageService(clientPointer, messageRepository, whatsmeowService, loggerWrapper)
-	chatService := chat_service.NewChatService(clientPointer, whatsmeowService, loggerWrapper)
-	groupService := group_service.NewGroupService(clientPointer, whatsmeowService, loggerWrapper)
-	callService := call_service.NewCallService(clientPointer, whatsmeowService, loggerWrapper)
-	communityService := community_service.NewCommunityService(clientPointer, whatsmeowService, loggerWrapper)
-	labelService := label_service.NewLabelService(clientPointer, whatsmeowService, labelRepository, loggerWrapper)
-	newsletterService := newsletter_service.NewNewsletterService(clientPointer, whatsmeowService, loggerWrapper)
+	sendMessageService := send_service.NewSendServiceWithRegistry(clientPointer, whatsmeowService, config, loggerWrapper)
+	userService := user_service.NewUserServiceWithRegistry(clientPointer, whatsmeowService, loggerWrapper)
+	messageService := message_service.NewMessageServiceWithRegistry(clientPointer, messageRepository, whatsmeowService, loggerWrapper)
+	chatService := chat_service.NewChatServiceWithRegistry(clientPointer, whatsmeowService, loggerWrapper)
+	groupService := group_service.NewGroupServiceWithRegistry(clientPointer, whatsmeowService, loggerWrapper)
+	callService := call_service.NewCallServiceWithRegistry(clientPointer, whatsmeowService, loggerWrapper)
+	communityService := community_service.NewCommunityServiceWithRegistry(clientPointer, whatsmeowService, loggerWrapper)
+	labelService := label_service.NewLabelServiceWithRegistry(clientPointer, whatsmeowService, labelRepository, loggerWrapper)
+	newsletterService := newsletter_service.NewNewsletterServiceWithRegistry(clientPointer, whatsmeowService, loggerWrapper)
 
 	// NOVO: PollHandler usando PollService já inicializado no whatsmeowService (evita dupla inicialização)
 	pollHandler := poll_handler.NewPollHandler(whatsmeowService.GetPollService(), loggerWrapper)
