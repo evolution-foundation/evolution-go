@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	instance_model "github.com/evolution-foundation/evolution-go/pkg/instance/model"
@@ -315,6 +316,39 @@ func (u *userService) mergeCheckUserResults(original, retry *CheckUserCollection
 	return merged
 }
 
+type profilePictureClient interface {
+	GetProfilePictureInfo(context.Context, types.JID, *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
+}
+
+func getAvatarPicture(ctx context.Context, client profilePictureClient, jid types.JID, preview bool) (*types.ProfilePictureInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	picture, err := client.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{Preview: preview})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if jid.Server != types.GroupServer || !errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized) {
+		return picture, err
+	}
+
+	// Community parents share the group JID server but use a different IQ
+	// namespace for their profile picture. Retry within the original deadline.
+	communityPicture, communityErr := client.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{Preview: preview, IsCommunity: true})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if errors.Is(communityErr, context.Canceled) || errors.Is(communityErr, context.DeadlineExceeded) {
+		return nil, communityErr
+	}
+	if communityErr == nil && communityPicture != nil && strings.TrimSpace(communityPicture.URL) != "" {
+		return communityPicture, nil
+	}
+	// The JID may be an ordinary group with a private picture. Keep the
+	// original error when the alternate query cannot retrieve a picture.
+	return nil, err
+}
+
 func (u *userService) GetAvatar(data *GetAvatarStruct, instance *instance_model.Instance) (*types.ProfilePictureInfo, error) {
 	client, err := u.ensureClientConnected(instance.Id)
 	if err != nil {
@@ -346,9 +380,7 @@ func (u *userService) GetAvatar(data *GetAvatarStruct, instance *instance_model.
 	defer cancel()
 
 	u.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Starting GetProfilePictureInfo request...", instance.Id)
-	pic, err = client.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{
-		Preview: data.Preview,
-	})
+	pic, err = getAvatarPicture(ctx, client, jid, data.Preview)
 	if err != nil {
 		u.loggerWrapper.GetLogger(instance.Id).LogError("[%s] GetProfilePictureInfo failed: %v", instance.Id, err)
 		return nil, err
